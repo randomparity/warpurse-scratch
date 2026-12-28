@@ -1,0 +1,60 @@
+# Runs every toy test on a batch, one job for each file, so a rerun can repeat only the failed ones.
+# The job "all tests" is the answer for the whole batch.
+name: tests
+on:
+  push:
+    branches: ["batch/**"]
+permissions:
+  contents: read
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      files: ${{ steps.list.outputs.files }}
+    steps:
+      - name: Fetch the batch
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: List the tests
+        id: list
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, pathlib, re, sys
+          names = sorted(p.name for p in pathlib.Path("toy").glob("test_*.py"))
+          if not names or not all(re.fullmatch(r"test_[a-z0-9_]+\.py", n) for n in names):
+              sys.exit("no tests, or a test with an odd name")
+          print("files=" + json.dumps(names))
+          PY
+  test:
+    needs: list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        file: ${{ fromJSON(needs.list.outputs.files) }}
+    steps:
+      - name: Fetch the batch
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Run one test file
+        env:
+          FILE: ${{ matrix.file }}
+        run: python3 -m unittest -v "toy/$FILE"
+  all:
+    name: all tests
+    if: always()
+    needs: [list, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every test passed
+        env:
+          LISTED: ${{ needs.list.result }}
+          TESTED: ${{ needs.test.result }}
+        run: test "$LISTED" = success && test "$TESTED" = success
