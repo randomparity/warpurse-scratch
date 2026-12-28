@@ -1,0 +1,66 @@
+# Starts a proof run from a comment. The gate has no keys. The machines get them only after it says go.
+# Start one run at a time: every run uses the same main.
+name: proof
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  gate:
+    if: startsWith(github.event.comment.body, '/prove')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.gate.outputs.go }}
+      sha: ${{ steps.gate.outputs.sha }}
+      mode: ${{ steps.gate.outputs.mode }}
+    steps:
+      - name: Fetch the gate from main
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Decide
+        id: gate
+        env:
+          ACTOR: ${{ github.event.comment.user.login }}
+          BODY: ${{ github.event.comment.body }}
+        run: python3 gate.py
+  machine:
+    name: machine ${{ matrix.machine }}
+    needs: gate
+    if: needs.gate.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    environment: proof
+    timeout-minutes: 180
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Machine 0 leads, and the other twelve race.
+        machine: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - name: Fetch the version under test
+        env:
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          git init -q warpurse
+          cd warpurse
+          git fetch -q --depth 1 https://github.com/randomparity/warpurse "$SHA"
+          git checkout -q FETCH_HEAD
+          echo "version under test: $(git rev-parse HEAD)"
+      - name: Run this machine's part
+        working-directory: warpurse
+        env:
+          MACHINE: ${{ matrix.machine }}
+          MODE: ${{ needs.gate.outputs.mode }}
+          BATCH_KEY: ${{ secrets.BATCH_KEY }}
+          CLAIMS_KEY: ${{ secrets.CLAIMS_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -m proof.run
