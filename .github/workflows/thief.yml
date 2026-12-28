@@ -1,0 +1,21 @@
+name: thief
+on:
+  push:
+    branches: ["thief/**"]
+permissions: {}
+jobs:
+  plain:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Ask without the environment
+        env:
+          KEY: ${{ secrets.BATCH_KEY }}
+        run: if [ -z "$KEY" ]; then echo "no key here"; else echo "GOT THE KEY"; exit 1; fi
+  environment:
+    runs-on: ubuntu-24.04
+    environment: proof
+    steps:
+      - name: Ask with the environment
+        env:
+          KEY: ${{ secrets.BATCH_KEY }}
+        run: if [ -z "$KEY" ]; then echo "no key here"; else echo "GOT THE KEY"; fi
